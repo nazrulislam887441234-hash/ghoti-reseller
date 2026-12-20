@@ -944,6 +944,44 @@
       color: var(--text);
     }
 
+    /* Already In Cart Notice */
+    .already-in-cart-box {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 12px 14px;
+      border-radius: var(--radius-md);
+      background: var(--warning-soft);
+      border: 1.5px solid var(--warning-border);
+      margin-bottom: 14px;
+    }
+
+    .already-in-cart-text {
+      font-size: 14.5px;
+      font-weight: 600;
+      color: var(--warning);
+    }
+
+    .btn-remove-cart {
+      padding: 6px 14px;
+      border-radius: var(--radius-sm);
+      border: 1.5px solid var(--danger-border);
+      background: var(--danger-soft);
+      color: var(--danger);
+      font-size: 14px;
+      font-weight: 700;
+      transition: var(--transition);
+      flex-shrink: 0;
+    }
+
+    .btn-remove-cart:hover:not(:disabled) {
+      background: var(--danger);
+      color: #FFFFFF;
+      border-color: var(--danger);
+    }
+
     /* Action Buttons */
     .cta-grid {
       display: grid;
@@ -955,6 +993,10 @@
       .cta-grid {
         grid-template-columns: 1fr 1fr;
       }
+    }
+
+    .cta-go-cart {
+      grid-column: 1 / -1;
     }
 
     .btn {
@@ -1501,6 +1543,12 @@
               </div>
             </div>
 
+            <!-- Already In Cart Notice -->
+            <div id="alreadyInCartBox" class="already-in-cart-box hidden">
+              <span class="already-in-cart-text">এই প্রোডাক্ট আগে থেকেই কার্টে সেভ করা আছে!</span>
+              <button type="button" id="removeFromCartBtn" class="btn-remove-cart">রিমুভ</button>
+            </div>
+
             <!-- Action Buttons -->
             <div class="cta-grid">
               <button type="button" id="addToCartBtn" class="btn btn-secondary">
@@ -1518,6 +1566,15 @@
                 </svg>
                 <span>এখনই কিনুন</span>
               </button>
+
+              <a href="/cart" id="goToCartBtn" class="btn btn-primary cta-go-cart hidden">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="9" cy="21" r="1"></circle>
+                  <circle cx="20" cy="21" r="1"></circle>
+                  <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"></path>
+                </svg>
+                <span>কার্টে যান</span>
+              </a>
             </div>
 
             <!-- Quick Summary Grid -->
@@ -1583,6 +1640,7 @@
     </div>
     <button type="button" id="mobileAddToCartBtn" class="btn btn-secondary">কার্টে যোগ</button>
     <button type="button" id="mobileBuyNowBtn" class="btn btn-primary">এখনই কিনুন</button>
+    <a href="/cart" id="mobileGoToCartBtn" class="btn btn-primary hidden">কার্টে যান</a>
   </div>
 
   <!-- Footer -->
@@ -1622,6 +1680,7 @@
       getDoc,
       setDoc,
       deleteDoc,
+      deleteField,
       runTransaction
     } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
@@ -1658,6 +1717,7 @@
       totalExtraPrice: 0,
       quantity: 1,
       isFavorited: false,
+      inCartFieldKeys: [],
       isMutatingCart: false,
       isMutatingFav: false,
       isDownloading: false
@@ -1701,10 +1761,14 @@
       qtyValue: document.getElementById("qtyValue"),
       totalPriceDisplay: document.getElementById("totalPriceDisplay"),
       mobileTotalDisplay: document.getElementById("mobileTotalDisplay"),
+      alreadyInCartBox: document.getElementById("alreadyInCartBox"),
+      removeFromCartBtn: document.getElementById("removeFromCartBtn"),
       addToCartBtn: document.getElementById("addToCartBtn"),
       buyNowBtn: document.getElementById("buyNowBtn"),
+      goToCartBtn: document.getElementById("goToCartBtn"),
       mobileAddToCartBtn: document.getElementById("mobileAddToCartBtn"),
       mobileBuyNowBtn: document.getElementById("mobileBuyNowBtn"),
+      mobileGoToCartBtn: document.getElementById("mobileGoToCartBtn"),
       specDeliveryStatus: document.getElementById("specDeliveryStatus"),
       specExtraPrice: document.getElementById("specExtraPrice"),
       productDescription: document.getElementById("productDescription"),
@@ -1774,6 +1838,13 @@
       if (!cartData || typeof cartData !== "object") return [];
       return Object.keys(cartData).filter((key) => {
         return /^product\d+$/.test(key) && Array.isArray(cartData[key]) && cartData[key].length > 0;
+      });
+    }
+
+    function getProductCartFieldKeys(cartData, productId) {
+      if (!cartData || typeof cartData !== "object" || !productId) return [];
+      return getCartFieldKeys(cartData).filter((key) => {
+        return cartData[key].some((entry) => entry && typeof entry === "object" && entry.productId === productId);
       });
     }
 
@@ -2354,10 +2425,24 @@
 
     el.copyDescBtn.addEventListener("click", copyDescription);
 
-    // Header Cart Count
+    // Update Cart Lock UI
+    function updateCartLockUi() {
+      const isInCart = state.inCartFieldKeys.length > 0;
+      el.alreadyInCartBox.classList.toggle("hidden", !isInCart);
+      el.goToCartBtn.classList.toggle("hidden", !isInCart);
+      el.mobileGoToCartBtn.classList.toggle("hidden", !isInCart);
+      el.addToCartBtn.classList.toggle("hidden", isInCart);
+      el.buyNowBtn.classList.toggle("hidden", isInCart);
+      el.mobileAddToCartBtn.classList.toggle("hidden", isInCart);
+      el.mobileBuyNowBtn.classList.toggle("hidden", isInCart);
+    }
+
+    // Header Cart Count & Existing Product Detection
     async function loadCartBadgeCount() {
       if (!state.user) {
         el.headerCartBadge.textContent = "০";
+        state.inCartFieldKeys = [];
+        updateCartLockUi();
         return;
       }
       try {
@@ -2365,14 +2450,74 @@
         const cartSnap = await getDoc(cartRef);
         if (!cartSnap.exists()) {
           el.headerCartBadge.textContent = "০";
+          state.inCartFieldKeys = [];
+          updateCartLockUi();
           return;
         }
-        const keys = getCartFieldKeys(cartSnap.data());
+        const cartData = cartSnap.data();
+        const keys = getCartFieldKeys(cartData);
         el.headerCartBadge.textContent = toBanglaNumber(keys.length);
+        state.inCartFieldKeys = getProductCartFieldKeys(cartData, state.productId);
+        updateCartLockUi();
       } catch (err) {
         checkFirestoreIndexError(err);
       }
     }
+
+    // Remove Product From Cart (deletes exact field(s) in carts/{uid})
+    async function removeFromCart() {
+      if (state.isMutatingCart) return;
+      if (!state.user || !state.resellerVerified || !state.productId) return;
+
+      state.isMutatingCart = true;
+      el.removeFromCartBtn.disabled = true;
+      const originalText = el.removeFromCartBtn.textContent;
+      el.removeFromCartBtn.textContent = "রিমুভ হচ্ছে...";
+
+      try {
+        const cartRef = doc(db, "carts", state.user.uid);
+        let remainingCount = 0;
+
+        await runTransaction(db, async (transaction) => {
+          const cartSnap = await transaction.get(cartRef);
+          if (!cartSnap.exists()) {
+            remainingCount = 0;
+            return;
+          }
+
+          const existingData = cartSnap.data();
+          const matchedKeys = getProductCartFieldKeys(existingData, state.productId);
+
+          if (matchedKeys.length === 0) {
+            remainingCount = getCartFieldKeys(existingData).length;
+            return;
+          }
+
+          const deleteUpdates = {};
+          matchedKeys.forEach((key) => {
+            deleteUpdates[key] = deleteField();
+          });
+
+          transaction.update(cartRef, deleteUpdates);
+          remainingCount = Math.max(0, getCartFieldKeys(existingData).length - matchedKeys.length);
+        });
+
+        state.inCartFieldKeys = [];
+        el.headerCartBadge.textContent = toBanglaNumber(remainingCount);
+        updateCartLockUi();
+        showToast("কার্ট থেকে রিমুভ করা হয়েছে।", "success");
+      } catch (err) {
+        if (!checkFirestoreIndexError(err)) {
+          showToast("কার্ট থেকে রিমুভ করতে সমস্যা হয়েছে। আবার চেষ্টা করুন।", "error");
+        }
+      } finally {
+        state.isMutatingCart = false;
+        el.removeFromCartBtn.disabled = false;
+        el.removeFromCartBtn.textContent = originalText;
+      }
+    }
+
+    el.removeFromCartBtn.addEventListener("click", removeFromCart);
 
     // Favorite System (favorites/{uid}_{productId})
     function getFavoriteDocRef() {
@@ -2473,6 +2618,11 @@
         return false;
       }
 
+      if (state.inCartFieldKeys.length > 0) {
+        showToast("এই প্রোডাক্ট আগে থেকেই কার্টে সেভ করা আছে!", "warning");
+        return false;
+      }
+
       // Check all required variant groups
       for (let i = 0; i < state.normalizedVariants.length; i++) {
         if (!state.selectedVariants[i]) {
@@ -2542,7 +2692,7 @@
           productId: state.productId,
           productName: String(state.product.productName || "").trim(),
           image: selectedImage,
-          price: state.finalPrice,
+          price: state.finalPrice * state.quantity,
           quantity: state.quantity,
           variants: selectedVariantsList
         };
@@ -2552,6 +2702,7 @@
 
         const cartRef = doc(db, "carts", state.user.uid);
         let updatedCount = 0;
+        let savedFieldKey = "";
 
         await runTransaction(db, async (transaction) => {
           const cartSnap = await transaction.get(cartRef);
@@ -2578,12 +2729,15 @@
           if (matchedKey) {
             const existingItem = existingData[matchedKey][0];
             const prevQty = Math.max(0, Math.floor(parseSafeNumber(existingItem.quantity, 0)));
+            const newQty = prevQty + state.quantity;
             const mergedItem = {
               ...existingItem,
               ...cartItem,
-              quantity: prevQty + state.quantity
+              quantity: newQty,
+              price: state.finalPrice * newQty
             };
             transaction.update(cartRef, { [matchedKey]: [mergedItem] });
+            savedFieldKey = matchedKey;
             updatedCount = getCartFieldKeys(existingData).length;
           } else {
             const nextKey = getNextCartSerialKey(existingData);
@@ -2594,10 +2748,15 @@
               transaction.set(cartRef, { [nextKey]: [cartItem] }, { merge: true });
               updatedCount = getCartFieldKeys(existingData).length + 1;
             }
+            savedFieldKey = nextKey;
           }
         });
 
+        if (savedFieldKey && !state.inCartFieldKeys.includes(savedFieldKey)) {
+          state.inCartFieldKeys.push(savedFieldKey);
+        }
         el.headerCartBadge.textContent = toBanglaNumber(updatedCount);
+        updateCartLockUi();
         showToast("কার্টে সফলভাবে যুক্ত হয়েছে।", "success");
 
         if (redirectToCheckout) {
