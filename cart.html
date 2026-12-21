@@ -1477,7 +1477,7 @@ const firebaseConfig = {
         const qty = Number(item.data.quantity) || 0;
         const price = Number(item.data.price) || 0;
         totalQuantity += qty;
-        grandTotal += price * qty;
+        grandTotal += price;
       }
 
       headerCountText.textContent = `মোট পণ্য: ${toBengaliDigits(productCount)}`;
@@ -1521,7 +1521,7 @@ const firebaseConfig = {
     // Build Single Product Card HTML
     function createProductCardElement(item, index) {
       const { key, data } = item;
-      const subtotal = data.price * data.quantity;
+      const subtotal = data.price;
       const imgSrc = sanitizeUrl(data.image);
       const isBusy = updatingKeys.has(key);
 
@@ -1579,7 +1579,7 @@ const firebaseConfig = {
 
             <div class="price-box">
               <span class="price-label">পণ্যের ক্রয়মূল্য:</span>
-              <span class="price-value">${formatCurrency(data.price)}</span>
+              <span class="price-value">${formatCurrency(data.price / data.quantity)}</span>
               <span class="price-note">আপনার বিক্রয়মূল্য অর্ডার করার সময় দিতে হবে।</span>
             </div>
 
@@ -1690,7 +1690,7 @@ const firebaseConfig = {
       const remBtn = card.querySelector('[data-action="remove"]');
 
       if (qtyValueEl) qtyValueEl.textContent = toBengaliDigits(item.data.quantity);
-      if (subtotalEl) subtotalEl.textContent = formatCurrency(item.data.price * item.data.quantity);
+      if (subtotalEl) subtotalEl.textContent = formatCurrency(item.data.price);
       if (decBtn) decBtn.disabled = item.data.quantity <= 1 || isBusy;
       if (incBtn) incBtn.disabled = isBusy;
       if (remBtn) remBtn.disabled = isBusy;
@@ -1736,6 +1736,8 @@ const firebaseConfig = {
 
       const item = cartItems[itemIndex];
       const previousQuantity = item.data.quantity;
+      const previousPrice = item.data.price;
+      const unitPrice = previousPrice / previousQuantity;
       const newQuantity = previousQuantity + delta;
 
       // Minimum quantity is strictly 1
@@ -1746,6 +1748,7 @@ const firebaseConfig = {
 
       updatingKeys.add(key);
       item.data.quantity = newQuantity;
+      item.data.price = unitPrice * newQuantity;
       syncCardUi(key);
       updateSummary();
       showToast("পরিমাণ আপডেট হচ্ছে...", "info", 1600);
@@ -1773,9 +1776,13 @@ const firebaseConfig = {
             return 1;
           }
 
-          const updatedArray = fieldArray.map((entry, idx) =>
-            idx === 0 ? { ...entry, quantity: nextQty } : entry
-          );
+          const currentEntry = fieldArray[0];
+const unitPrice = Number(currentEntry.price) / safeBaseQty;
+const nextPrice = unitPrice * nextQty;
+
+const updatedArray = fieldArray.map((entry, idx) =>
+  idx === 0 ? { ...entry, quantity: nextQty, price: nextPrice } : entry
+);
 
           // Update ONLY the specific dynamic field without overwriting other fields
           transaction.update(cartRef, { [key]: updatedArray });
@@ -1783,6 +1790,7 @@ const firebaseConfig = {
         });
 
         item.data.quantity = committedQuantity;
+        item.data.price = unitPrice * committedQuantity;
         updatingKeys.delete(key);
         syncCardUi(key);
         updateSummary();
@@ -1791,6 +1799,7 @@ const firebaseConfig = {
         console.error("Quantity update error:", err);
         // Rollback UI to previous state
         item.data.quantity = previousQuantity;
+        item.data.price = previousPrice;
         updatingKeys.delete(key);
         syncCardUi(key);
         updateSummary();
